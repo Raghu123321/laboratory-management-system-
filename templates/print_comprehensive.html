@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+
+    <title>Comprehensive Report</title>
+
+</head>
+
+<body>
+    <div class="page">
+        <header>
+            <img src="../static/img/header.png" alt="Header">
+        </header>
+
+        <main>
+            <div class="report-title">Comprehensive Medical Report</div>
+
+            <div class="section-title">Patient Information</div>
+            <table class="patient-info-table">
+                <tr>
+                    <td>Name:</td>
+                    <td>{{ patient[0] }}</td>
+                    <td>ID Number:</td>
+                    <td>{{ patient[1] }}</td>
+                </tr>
+                <tr>
+                    <td>Phone:</td>
+                    <td>{{ patient[2] or '-' }}</td>
+                    <td>Age:</td>
+                    <td>{{ patient[3] }}</td>
+                </tr>
+                <tr>
+                    <td>Gender:</td>
+                    <td>{{ patient[4] }}</td>
+                    <td>Doctor:</td>
+                    <td>{{ patient[5] or '-' }}</td>
+                </tr>
+                <tr>
+                    <td>Date:</td>
+                    <td colspan="3">{{ patient[6] }}</td>
+                </tr>
+            </table>
+
+            {% for analysis in all_results %}
+            <div class="analysis-section">
+                <div class="analysis-title">{{ loop.index }}. {{ analysis.analysis_type }}</div>
+
+                <table class="results-table">
+                    <thead>
+                        <tr>
+                            <th>Test</th>
+                            <th>Result</th>
+                            <th>Unit</th>
+                            <th>Normal Range</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in analysis.results %}
+                        <tr>
+                            <td>{{ r[0] }}</td>
+                            <td>{{ r[1] }}</td>
+                            <td>{{ r[2] or '' }}</td>
+                            <td>{{ r[3] or '' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if not loop.last %}
+            <div class="divider"></div>
+            {% endif %}
+            {% endfor %}
+        </main>
+
+        <footer>
+            {% if lab_license %}<p>{{ lab_license }}</p><hr>{% endif %}
+            {% if lab_address %}<p>{{ lab_address }}</p>{% endif %}
+        </footer>
+    </div>
+
+    <script>
+        window.onload = function () {
+            window.print();
+        };
+    </script>
+</body>
+
+</html>

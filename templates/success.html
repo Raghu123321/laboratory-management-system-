@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/success.css') }}">
+    <title>Report Saved</title>
+</head>
+
+<body>
+
+    <header class="main-header">
+        <h1 class="lab-title">
+            <img src="{{ url_for('static', filename='img/WaterMark.png') }}" alt="">
+            {{ lab_name_en }}
+        </h1>
+
+        <button type="button" id="hamburgerBtn" class="hamburger-btn" aria-label="Open menu">☰</button>
+    </header>
+
+    <div id="drawerOverlay" class="drawer-overlay"></div>
+    <aside id="sideDrawer" class="side-drawer">
+        <div class="drawer-header">
+            <span>Menu</span>
+            <button type="button" id="drawerCloseBtn" class="drawer-close-btn">✕</button>
+        </div>
+        <nav class="drawer-nav">
+            <a href="/new-report" class="drawer-link">➕ New Report</a>
+            <a href="/reports" class="drawer-link">📄 Reports</a>
+            <a href="/stats" class="drawer-link">📊 Statistics</a>
+            <button type="button" class="drawer-link drawer-settings-toggle">
+                <span>⚙️ Settings</span>
+                <span class="drawer-arrow">▾</span>
+            </button>
+            <div class="drawer-submenu">
+                <a href="/template-settings" class="drawer-sublink">📋 Template Settings</a>
+                <a href="/manage-doctors" class="drawer-sublink">👨‍⚕️ Manage Doctors</a>
+            </div>
+        </nav>
+    </aside>
+
+    <div class="main-container">
+        <div class="success-card">
+
+            <div class="success-icon">✅</div>
+
+            <h2 class="success-title">Report saved successfully!</h2>
+
+            {% if analyses_count %}
+            <p class="success-message">Saved {{ analyses_count }} analysis/analyses</p>
+            {% endif %}
+
+            <p class="success-message">Choose a print option:</p>
+
+            <div class="print-buttons">
+
+                {% if analyses_count > 1 %}
+                <button class="print-btn print-all" onclick="printAll()">
+                    📄 Print All Analyses ({{ analyses_count }} Tests)
+                </button>
+                <p style="font-size: 14px; color: var(--text-muted); margin: 15px 0;">- OR -</p>
+                {% endif %}
+
+                {% for analysis in analyses_list %}
+                <button class="print-btn {% if analysis.is_active %}print-current{% else %}print-individual{% endif %}"
+                    onclick="printAnalysis({{ analysis.id }})">
+                    🖨️ Print {{ analysis.name }}
+                    {% if analysis.is_active %}
+                    <span style="font-size: 12px; opacity: 0.8;">(Current)</span>
+                    {% endif %}
+                </button>
+                {% endfor %}
+
+                <button class="print-btn skip-btn" onclick="skipToDashboard()">
+                    ⏭️ Skip - Go to Dashboard
+                </button>
+
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/navbar.js') }}"></script>
+
+    <script>
+        function printAll() {
+            fetch('/pdf/comprehensive/{{ patient_id }}');
+        }
+
+        function printAnalysis(analysisId) {
+            fetch('/pdf/analysis/' + analysisId);
+        }
+
+        function skipToDashboard() {
+            window.location.href = '/new-report';
+        }
+    </script>
+
+</body>
+
+</html>

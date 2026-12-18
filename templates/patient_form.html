@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/patient_form.css') }}">
+    <title>New Report - Patient Info</title>
+</head>
+
+<body>
+
+    <!-- ======================================= -->
+    <!-- Header + Navbar -->
+    <!-- ======================================= -->
+    <header class="main-header">
+        <h1 class="lab-title">
+            <img src="../static/img/WaterMark.png" alt="">
+            {{ lab_name_en }}
+        </h1>
+
+        <div class="header-actions">
+            <button type="submit" form="patientForm" class="nav-btn save-btn">💾 Save</button>
+
+            <!-- Search box -->
+            <div id="patientSearchWrapper">
+                <input type="text" id="patientSearchInput" placeholder="🔍 Search patient...">
+                <button type="button" id="clearPatientBtn" onclick="clearSelectedPatient()">✕</button>
+                <div id="searchResults"></div>
+            </div>
+
+            <button type="button" id="hamburgerBtn" class="hamburger-btn" aria-label="Open menu">☰</button>
+        </div>
+    </header>
+
+    <div id="drawerOverlay" class="drawer-overlay"></div>
+    <aside id="sideDrawer" class="side-drawer">
+        <div class="drawer-header">
+            <span>Menu</span>
+            <button type="button" id="drawerCloseBtn" class="drawer-close-btn">✕</button>
+        </div>
+        <nav class="drawer-nav">
+            <a href="/new-report" class="drawer-link active-page">➕ New Report</a>
+            <a href="/reports" class="drawer-link">📄 Reports</a>
+            <a href="/stats" class="drawer-link">📊 Statistics</a>
+            <button type="button" class="drawer-link drawer-settings-toggle">
+                <span>⚙️ Settings</span>
+                <span class="drawer-arrow">▾</span>
+            </button>
+            <div class="drawer-submenu">
+                <a href="/template-settings" class="drawer-sublink">📋 Template Settings</a>
+                <a href="/manage-doctors" class="drawer-sublink">👨‍⚕️ Manage Doctors</a>
+            </div>
+        </nav>
+    </aside>
+
+    <!-- ======================================= -->
+    <!-- Container -->
+    <!-- ======================================= -->
+    <div class="main-container">
+
+        <form method="post" id="patientForm" autocomplete="off">
+            <!-- ======================================= -->
+            <!-- Patient info - compact card -->
+            <!-- ======================================= -->
+            <input type="hidden" name="active_analysis" id="activeAnalysisInput" value="">
+            <input type="hidden" name="existing_patient_id" id="existingPatientId" value="">
+
+            <!-- Selected patient banner - shown above form -->
+            <div id="selectedPatientMsg" style="display:none; margin-bottom:10px; padding:8px 14px;
+                background:#e8f5e9; border:1px solid #4caf50; border-radius:6px; color:#2e7d32; font-size:14px;">
+            </div>
+
+            <div class="patient-card">
+                <h3 class="card-title">Patient Information</h3>
+                <div class="patient-grid">
+                    <div class="form-field">
+                        <label>Name:</label>
+                        <input type="text" name="name" required>
+                    </div>
+
+                    <div class="form-field">
+                        <label>ID Number:</label>
+                        <input type="text" name="patient_id_number">
+                    </div>
+
+                    <div class="form-field">
+                        <label>Phone:</label>
+                        <input type="text" name="phone">
+                    </div>
+
+                    <div class="form-field">
+                        <label>Age:</label>
+                        <input type="number" name="age" required>
+                    </div>
+
+                    <div class="form-field">
+                        <label>Gender:</label>
+                        <select name="gender" required>
+                            <option value="">-- Select --</option>
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                        </select>
+                    </div>
+
+                    <div class="form-field">
+                        <label>Doctor:</label>
+                        <select name="doctor_name">
+                            <option value="">-- Select --</option>
+                            {% for doctor in doctors %}
+                            <option value="{{ doctor }}">{{ doctor }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="form-field">
+                        <label>Sample Date:</label>
+                        <input type="date" name="sample_date" id="sample_date">
+                    </div>
+                </div>
+            </div>
+
+            <script>
+                // Auto-fill today's date on page load
+                document.addEventListener("DOMContentLoaded", function () {
+                    const today = new Date().toISOString().split("T")[0];
+                    const field = document.getElementById("sample_date");
+                    if (field && !field.value) field.value = today;
+                });
+            </script>
+
+            <!-- ======================================= -->
+            <!-- Select analyses (checkboxes) -->
+            <!-- ======================================= -->
+            <div style="grid-column: 1 / -1;">
+                <label style="font-size: 18px; margin-top: 20px; margin-bottom: 10px; display: block;">Select Analysis
+                    Types:</label>
+                <div class="analysis-checkboxes">
+                    {% for analysis_name in templates.keys() %}
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="selected_analyses" value="{{ analysis_name }}"
+                            class="analysis-checkbox">
+                        {{ analysis_name.replace('_', ' ').title() }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- ======================================= -->
+            <!-- Analysis tabs -->
+            <!-- ======================================= -->
+            <div id="analysisTabs" style="grid-column: 1 / -1; display: none;">
+                <div class="tabs-header" id="tabsHeader"></div>
+                <div class="tabs-content" id="tabsContent"></div>
+            </div>
+
+        </form>
+
+    </div> <!-- end main-container -->
+
+
+
+    <!-- ======================================= -->
+    <!-- JavaScript -->
+    <!-- ======================================= -->
+    <script>
+        // =======================================
+        // Search for an existing patient
+        // =======================================
+        let searchTimeout = null;
+
+        document.getElementById('patientSearchInput').addEventListener('input', function () {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(searchPatients, 400);
+        });
+
+        function searchPatients() {
+            const q = document.getElementById('patientSearchInput').value.trim();
+            if (q.length < 2) {
+                document.getElementById('searchResults').style.display = 'none';
+                return;
+            }
+
+            fetch(`/search-patients?q=${encodeURIComponent(q)}`)
+                .then(r => r.json())
+                .then(data => {
+                    const container = document.getElementById('searchResults');
+                    if (data.length === 0) {
+                        container.innerHTML = `<div style="padding:12px; color:#888; font-size:14px;">No patients found — fill the form below to add new patient.</div>`;
+                        container.style.display = 'block';
+                        return;
+                    }
+
+                    let html = '';
+                    data.forEach(p => {
+                        html += `
+                            <div style="padding:10px 14px; border-bottom:1px solid #eee; display:flex; justify-content:space-between; align-items:center; background:white; cursor:pointer;"
+                                onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='white'">
+                                <div>
+                                    <strong>${p.name}</strong>
+                                    <span style="color:#666; font-size:13px; margin-left:10px;">
+                                        ${p.age ? p.age + ' yrs' : ''} | ${p.gender || ''} ${p.id_number ? '| ID: ' + p.id_number : ''}
+                                    </span>
+                                </div>
+                                <button type="button" onclick='selectPatient(${JSON.stringify(p)})'
+                                    style="padding:5px 14px; background:#0056b3; color:white; border:none; border-radius:4px; cursor:pointer; font-size:13px;">
+                                    Select
+                                </button>
+                            </div>`;
+                    });
+                    container.innerHTML = html;
+                    container.style.display = 'block';
+                });
+        }
+
+        function selectPatient(p) {
+            // Fill form fields
+            document.querySelector('[name="name"]').value = p.name;
+            document.querySelector('[name="patient_id_number"]').value = p.id_number;
+            document.querySelector('[name="phone"]').value = p.phone;
+            document.querySelector('[name="age"]').value = p.age;
+            document.querySelector('[name="gender"]').value = p.gender;
+            document.querySelector('[name="doctor_name"]').value = p.doctor;
+
+            // Save patient ID
+            document.getElementById('existingPatientId').value = p.id;
+
+            // Hide search results
+            document.getElementById('searchResults').style.display = 'none';
+
+            // Show confirmation message
+            const msg = document.getElementById('selectedPatientMsg');
+            msg.innerHTML = `✅ Selected existing patient: <strong>${p.name}</strong> — new analyses will be added to their history.`;
+            msg.style.display = 'block';
+
+            // Show Clear button
+            document.getElementById('clearPatientBtn').style.display = 'inline-block';
+        }
+
+        function clearSelectedPatient() {
+            document.getElementById('existingPatientId').value = '';
+            document.getElementById('selectedPatientMsg').style.display = 'none';
+            document.getElementById('clearPatientBtn').style.display = 'none';
+            document.getElementById('patientSearchInput').value = '';
+            document.getElementById('searchResults').style.display = 'none';
+
+            // Clear form fields
+            document.querySelector('[name="name"]').value = '';
+            document.querySelector('[name="patient_id_number"]').value = '';
+            document.querySelector('[name="phone"]').value = '';
+            document.querySelector('[name="age"]').value = '';
+            document.querySelector('[name="gender"]').value = '';
+            document.querySelector('[name="doctor_name"]').value = '';
+        }
+
+        // =======================================
+        // Template data from server
+        // =======================================
+        //        const templates = {{ templates | tojson }};
+
+        //const templates = JSON.parse('{{ templates | tojson | safe }}');
+        const templates = {{ templates | tojson | safe }};
+
+        // =======================================
+        // DOM elements
+        // =======================================
+        const checkboxes = document.querySelectorAll('.analysis-checkbox');
+        const tabsContainer = document.getElementById('analysisTabs');
+        const tabsHeader = document.getElementById('tabsHeader');
+        const tabsContent = document.getElementById('tabsContent');
+
+        let selectedAnalyses = new Set();
+        let activeTab = null;
+
+        // Standalone analyses (excluded from comprehensive report)
+        const STANDALONE_ANALYSES = ['URINE_ANALYSIS', 'SEMEN_ANALYSIS', 'STOOL_ANALYSIS', 'MICROBIOLOGY', 'LAP_REPORT'];
+
+        const ANALYSIS_DISPLAY_NAMES = {
+            'CLINICAL_CHEMISTRY': 'Clinical Chemistry Report',
+            'HEMATOLOGY': 'Hematology Report',
+            'HORMONES': 'Hormones Report',
+            'TUMOR_MARKERS': 'Tumor Markers Report',
+            'MICROBIOLOGY': 'Microbiology Report',
+            'SERO_VIROLOGY': 'Sero Virology Report',
+            'SERO_IMMU': 'Sero Immunology Report',
+            'URINE_ANALYSIS': 'Urine Analysis Report',
+            'SEMEN_ANALYSIS': 'Semen Analysis Report',
+            'STOOL_ANALYSIS': 'Stool Analysis Report',
+            'LAP_REPORT': 'Lap Report',
+            'GENERAL': 'General'
+        };
+
+        // =======================================
+        // On checkbox change
+        // =======================================
+        checkboxes.forEach(checkbox => {
+            checkbox.addEventListener('change', function () {
+                toggleAnalysis(this);
+            });
+        });
+
+        // =======================================
+        // Helpers
+        // =======================================
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+        }
+
+        function removeAnalysis(analysisName) {
+            const checkbox = Array.from(checkboxes).find(cb => cb.value === analysisName);
+            if (checkbox) {
+                checkbox.checked = false;
+            }
+            selectedAnalyses.delete(analysisName);
+            if (activeTab === analysisName) {
+                activeTab = null;
+            }
+            updateTabs();
+        }
+
+        // =======================================
+        // Toggle analysis selection
+        // =======================================
+        function toggleAnalysis(checkbox) {
+            const analysisName = checkbox.value;
+
+            if (checkbox.checked) {
+                // Add analysis to selection
+                selectedAnalyses.add(analysisName);
+                activeTab = analysisName;
+            } else {
+                // Remove analysis from selection
+                selectedAnalyses.delete(analysisName);
+                if (activeTab === analysisName) {
+                    activeTab = null;
+                }
+            }
+
+            updateTabs();
+        }
+
+        // =======================================
+        // Rebuild tabs (with dropdown support)
+        // =======================================
+        function updateTabs() {
+            // If no analyses are selected, hide tabs and clear stale content
+            if (selectedAnalyses.size === 0) {
+                tabsContainer.style.display = 'none';
+                tabsHeader.innerHTML = '';
+                tabsContent.innerHTML = '';
+                activeTab = null;
+                document.getElementById('activeAnalysisInput').value = '';
+                return;
+            }
+
+            // Pick active tab before rebuilding so adding/removing doesn't jump to first tab
+            const targetTab = (activeTab && selectedAnalyses.has(activeTab))
+                ? activeTab
+                : selectedAnalyses.values().next().value;
+
+            // Save entered values before rebuilding
+            const savedValues = {};
+
+            // Collect values from existing fields (input + select + textarea)
+            document.querySelectorAll('input[data-analysis], select[data-analysis], textarea[data-analysis]').forEach(input => {
+                if (input.value) {
+                    savedValues[input.name] = input.value;
+                }
+            });
+
+            // Save custom fields per analysis (even if partially filled)
+            const customFieldsData = {};
+
+            document.querySelectorAll('.custom-field-row').forEach(row => {
+                const analysisName = row.getAttribute('data-analysis');
+                const fieldNum = parseInt(row.getAttribute('data-field-num'), 10);
+
+                if (!analysisName || Number.isNaN(fieldNum) || !selectedAnalyses.has(analysisName)) {
+                    return;
+                }
+
+                const nameInput = row.querySelector(`[name="${analysisName}_custom_name_${fieldNum}"]`);
+                const valueInput = row.querySelector(`[name="${analysisName}_custom_value_${fieldNum}"]`);
+                const unitInput = row.querySelector(`[name="${analysisName}_custom_unit_${fieldNum}"]`);
+                const rangeInput = row.querySelector(`[name="${analysisName}_custom_range_${fieldNum}"]`);
+
+                const name = nameInput ? nameInput.value : '';
+                const value = valueInput ? valueInput.value : '';
+                const unit = unitInput ? unitInput.value : '';
+                const range = rangeInput ? rangeInput.value : '';
+
+                if (name || value || unit || range) {
+                    if (!customFieldsData[analysisName]) {
+                        customFieldsData[analysisName] = [];
+                    }
+                    customFieldsData[analysisName].push({ num: fieldNum, name, value, unit, range });
+
+                    if (nameInput && name) savedValues[nameInput.name] = name;
+                    if (valueInput && value) savedValues[valueInput.name] = value;
+                    if (unitInput && unit) savedValues[unitInput.name] = unit;
+                    if (rangeInput && range) savedValues[rangeInput.name] = range;
+                }
+            });
+
+            // Save GENERAL custom report title
+            const customNameInput = document.querySelector('[name="GENERAL_custom_name"]');
+            if (customNameInput && customNameInput.value) {
+                savedValues['GENERAL_custom_name'] = customNameInput.value;
+            }
+
+            // Save GENERAL rows (preserving order and row numbers)
+            const generalRowsData = [];
+            document.querySelectorAll('.general-field-row').forEach(row => {
+                const rowNum = parseInt(row.getAttribute('data-row'), 10);
+                if (Number.isNaN(rowNum)) return;
+
+                const nameInput = row.querySelector(`[name="GENERAL_field_name_${rowNum}"]`);
+                const valueInput = row.querySelector(`[name="GENERAL_field_value_${rowNum}"]`);
+                const unitInput = row.querySelector(`[name="GENERAL_field_unit_${rowNum}"]`);
+                const rangeInput = row.querySelector(`[name="GENERAL_field_range_${rowNum}"]`);
+
+                const name = nameInput ? nameInput.value : '';
+                const value = valueInput ? valueInput.value : '';
+                const unit = unitInput ? unitInput.value : '';
+                const range = rangeInput ? rangeInput.value : '';
+
+                generalRowsData.push({ rowNum, name, value, unit, range });
+
+                if (nameInput && name) savedValues[nameInput.name] = name;
+                if (valueInput && value) savedValues[valueInput.name] = value;
+                if (unitInput && unit) savedValues[unitInput.name] = unit;
+                if (rangeInput && range) savedValues[rangeInput.name] = range;
+            });
+
+            // Show tabs
+            tabsContainer.style.display = 'block';
+
+            // Clear old content
+            tabsHeader.innerHTML = '';
+            tabsContent.innerHTML = '';
+
+            // Build new tabs
+            selectedAnalyses.forEach(analysisName => {
+                // Tab container (select button + remove button ✕)
+                const tabItem = document.createElement('div');
+                tabItem.className = 'tab-item';
+                tabItem.dataset.analysis = analysisName;
+
+                const tabButton = document.createElement('button');
+                tabButton.type = 'button';
+                tabButton.className = 'tab-button';
+                tabButton.dataset.analysis = analysisName;
+                tabButton.textContent = ANALYSIS_DISPLAY_NAMES[analysisName] || analysisName;
+                tabButton.addEventListener('click', () => showTab(analysisName));
+
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'tab-remove-btn';
+                removeBtn.dataset.analysis = analysisName;
+                removeBtn.title = 'Remove analysis';
+                removeBtn.setAttribute('aria-label', `Remove ${ANALYSIS_DISPLAY_NAMES[analysisName] || analysisName}`);
+                removeBtn.textContent = '✕';
+                removeBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removeAnalysis(analysisName);
+                });
+
+                tabItem.appendChild(tabButton);
+                tabItem.appendChild(removeBtn);
+                tabsHeader.appendChild(tabItem);
+
+                // Build tab content pane
+                const tabPane = document.createElement('div');
+                tabPane.className = 'tab-pane';
+                tabPane.id = `tab-${analysisName}`;
+
+                // Load fields from template
+                const fields = templates[analysisName] || [];
+
+                // Build HTML for fields
+                let fieldsHTML = '';
+
+                // =======================================
+                // Special handling for GENERAL template
+                // =======================================
+                if (analysisName === 'GENERAL') {
+                    const firstRow = generalRowsData.find(r => r.rowNum === 1) || {
+                        name: savedValues['GENERAL_field_name_1'] || '',
+                        value: savedValues['GENERAL_field_value_1'] || '',
+                        unit: savedValues['GENERAL_field_unit_1'] || '',
+                        range: savedValues['GENERAL_field_range_1'] || ''
+                    };
+                    fieldsHTML = `
+                <div id="general-fields-container">
+                    <div class="general-info">
+                        <p style="color: #666; font-size: 14px; margin-bottom: 15px;">
+                            📝 Custom Report - Add your own fields
+                        </p>
+                    </div>
+                    
+                    <!-- Custom report name (no required attr so hidden tab won't block Save) -->
+                    <div class="custom-name-field">
+                        <label style="font-weight: 700; margin-bottom: 8px; display: block;">Report Name:</label>
+                        <input type="text" 
+                               name="GENERAL_custom_name" 
+                               placeholder="Enter custom report name (defaults to General Report)"
+                               class="custom-name-input"
+                               value="${escapeHtml(savedValues['GENERAL_custom_name'] || '')}">
+                    </div>
+                    
+                    <!-- Default initial field row -->
+                    <div class="general-field-row" data-row="1">
+                        <input type="text" 
+                               name="GENERAL_field_name_1" 
+                               placeholder="Field Name"
+                               class="general-field-name"
+                               value="${escapeHtml(firstRow.name)}">
+                        <input type="text" 
+                               name="GENERAL_field_value_1" 
+                               placeholder="Value"
+                               class="general-field-value"
+                               value="${escapeHtml(firstRow.value)}">
+                        <input type="text" 
+                               name="GENERAL_field_unit_1" 
+                               placeholder="Unit"
+                               class="general-field-unit"
+                               value="${escapeHtml(firstRow.unit)}">
+                        <input type="text" 
+                               name="GENERAL_field_range_1" 
+                               placeholder="Normal Range"
+                               class="general-field-range"
+                               value="${escapeHtml(firstRow.range)}">
+                        <button type="button" class="remove-field-btn" onclick="removeGeneralField(1)" style="display:none;">❌</button>
+                    </div>
+                </div>
+                
+                <button type="button" class="add-field-btn" onclick="addGeneralField()">
+                    ➕ Add More Fields
+                </button>
+                
+                <!-- Lab Comment for GENERAL report -->
+                <div class="lab-comment-section">
+                    <label class="lab-comment-label">Lab Comment:</label>
+                    <textarea name="GENERAL_lab_comment" 
+                              placeholder="Enter lab comments or notes (optional)..."
+                              data-analysis="GENERAL"
+                              rows="4"
+                              class="lab-comment-textarea">${escapeHtml(savedValues['GENERAL_lab_comment'] || '')}</textarea>
+                </div>
+            `;
+                    // =======================================
+                    // Special handling for LAP_REPORT
+                    // =======================================
+                } else if (analysisName === 'LAP_REPORT') {
+                    fieldsHTML = `
+                <div class="lap-report-container">
+                    <div class="lap-report-field">
+                        <label>Report Title:</label>
+                        <input type="text" 
+                               name="LAP_REPORT_title" 
+                               placeholder="Enter report title"
+                               data-analysis="LAP_REPORT"
+                               value="${escapeHtml(savedValues['LAP_REPORT_title'] || '')}"
+                               class="lap-title-input">
+                    </div>
+                    
+                    <div class="lap-report-field">
+                        <label>Report Content:</label>
+                        <textarea name="LAP_REPORT_content" 
+                                  placeholder="Enter detailed report content..."
+                                  data-analysis="LAP_REPORT"
+                                  rows="15"
+                                  class="lap-content-textarea">${escapeHtml(savedValues['LAP_REPORT_content'] || '')}</textarea>
+                    </div>
+                </div>
+            `;
+                } else {
+                    // Standard templates
+                    fields.forEach(field => {
+                        const valueName = `${analysisName}_${field.name}`;
+                        const rangeName = `${analysisName}_${field.name}_range`;
+
+                        // Subheading for Motility fields in Semen Analysis
+                        if (analysisName === 'SEMEN_ANALYSIS' && field.name === 'grade_a') {
+                            fieldsHTML += `
+                                <div style="grid-column: 1 / -1; margin-top: 20px; margin-bottom: 10px; font-weight: bold; color: #0056b3; font-size: 16px; border-bottom: 1px solid #ddd; padding-bottom: 5px;">
+                                    🔬 Motility:
+                                </div>
+                            `;
+                        }
+
+                        // Subheading for Differential Leucocyte Count in Hematology (CBC)
+                        if (analysisName === 'HEMATOLOGY' && field.name === 'neutrophils') {
+                            fieldsHTML += `
+                                <div style="grid-column: 1 / -1; margin-top: 16px; margin-bottom: 8px; font-weight: bold; color: #38bcd1; font-size: 14px; border-bottom: 1px solid var(--border-light); padding-bottom: 4px;">
+                                    Differential Leucocyte Count (DLC):
+                                </div>
+                            `;
+                        }
+
+                        // Divider ending Motility section
+                        if (analysisName === 'SEMEN_ANALYSIS' && field.name === 'sperm_morphology') {
+                            fieldsHTML += `
+                                <div style="grid-column: 1 / -1; margin-top: 15px; border-top: 1px solid #ddd; padding-top: 10px;"></div>
+                            `;
+                        }
+
+                        // Divider after DLC section in Hematology (CBC)
+                        if (analysisName === 'HEMATOLOGY' && field.name === 'platelets') {
+                            fieldsHTML += `
+                                <div style="grid-column: 1 / -1; margin-top: 12px; border-top: 1px solid var(--border-light); padding-top: 8px;"></div>
+                            `;
+                        }
+
+                        // Determine field input type (dropdown or text)
+                        let valueInput = '';
+
+                        if (field.type === 'dropdown' && field.options) {
+                            // Standard dropdown select
+                            valueInput = `
+                        <select name="${escapeHtml(valueName)}" data-analysis="${escapeHtml(analysisName)}">
+                            <option value="">-- Select --</option>
+                            ${field.options.map(opt =>
+                                `<option value="${escapeHtml(opt)}" ${savedValues[valueName] === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`
+                            ).join('')}
+                        </select>
+                    `;
+                        } else {
+                            // Standard text input
+                            valueInput = `
+                        <input type="text" 
+                               name="${escapeHtml(valueName)}" 
+                               placeholder="Value"
+                               data-analysis="${escapeHtml(analysisName)}"
+                               value="${escapeHtml(savedValues[valueName] || '')}">
+                    `;
+                        }
+
+                        const unitName = `${analysisName}_${field.name}_unit`;
+
+                        // Normal Range - dropdown or text
+                        let rangeInput = '';
+                        if (field.range_type === 'dropdown' && field.range_options && field.range_options.length > 0) {
+                            rangeInput = `
+                                <select name="${escapeHtml(rangeName)}" data-analysis="${escapeHtml(analysisName)}" class="range-input" tabindex="-1">
+                                    <option value="">-- Range --</option>
+                                    ${field.range_options.map(opt =>
+                                `<option value="${escapeHtml(opt)}" ${savedValues[rangeName] === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`
+                            ).join('')}
+                                </select>
+                            `;
+                        } else {
+                            rangeInput = `
+                                <input type="text"
+                                       name="${escapeHtml(rangeName)}"
+                                       placeholder="Normal Range"
+                                       value="${escapeHtml(savedValues[rangeName] || field.normal_range || '')}"
+                                       data-analysis="${escapeHtml(analysisName)}"
+                                       class="range-input"
+                                       tabindex="-1">
+                            `;
+                        }
+
+                        fieldsHTML += `
+                    <div class="result-field">
+                        <label>${escapeHtml(field.label || field.name)}</label>
+                        ${valueInput}
+                        <input type="text" 
+                            name="${escapeHtml(unitName)}" 
+                            placeholder="Unit" 
+                            value="${escapeHtml(savedValues[unitName] || field.unit || '')}"
+                            data-analysis="${escapeHtml(analysisName)}"
+                            class="unit-input"
+                            tabindex="-1">
+                        ${rangeInput}
+                    </div>
+                `;
+                    });
+
+                    // Container for custom fields
+                    fieldsHTML += `
+                <div id="${escapeHtml(analysisName)}_custom_fields_container" class="custom-fields-container">
+                </div>
+                
+                <button type="button" class="add-custom-field-btn" onclick="addCustomField('${escapeHtml(analysisName)}')">
+                    ➕ Add Custom Field
+                </button>
+            `;
+
+                    // Lab Comment at the end of each analysis
+                    fieldsHTML += `
+                <div class="lab-comment-section">
+                    <label class="lab-comment-label">Lab Comment:</label>
+                    <textarea name="${escapeHtml(analysisName)}_lab_comment" 
+                              placeholder="Enter lab comments or notes (optional)..."
+                              data-analysis="${escapeHtml(analysisName)}"
+                              rows="4"
+                              class="lab-comment-textarea">${escapeHtml(savedValues[`${analysisName}_lab_comment`] || '')}</textarea>
+                </div>
+            `;
+                }
+
+                tabPane.innerHTML = fieldsHTML;
+                tabsContent.appendChild(tabPane);
+            });
+
+            // Restore extra GENERAL rows with their original numbers and order
+            if (selectedAnalyses.has('GENERAL')) {
+                const extraRows = generalRowsData.filter(r => r.rowNum !== 1);
+                const hasRow1 = generalRowsData.some(r => r.rowNum === 1);
+                if (!hasRow1 && extraRows.length > 0) {
+                    const defaultRow1 = document.querySelector('.general-field-row[data-row="1"]');
+                    if (defaultRow1) defaultRow1.remove();
+                }
+
+                let maxRowNum = 1;
+                extraRows.forEach(r => {
+                    if (r.rowNum > maxRowNum) maxRowNum = r.rowNum;
+                    addGeneralField(r.rowNum);
+                    const rowEl = document.querySelector(`.general-field-row[data-row="${r.rowNum}"]`);
+                    if (rowEl) {
+                        rowEl.querySelector(`[name="GENERAL_field_name_${r.rowNum}"]`).value = r.name;
+                        rowEl.querySelector(`[name="GENERAL_field_value_${r.rowNum}"]`).value = r.value;
+                        rowEl.querySelector(`[name="GENERAL_field_unit_${r.rowNum}"]`).value = r.unit;
+                        rowEl.querySelector(`[name="GENERAL_field_range_${r.rowNum}"]`).value = r.range;
+                    }
+                });
+                generalFieldCounter = Math.max(generalFieldCounter, maxRowNum);
+                updateRemoveButtons();
+            }
+
+            // Restore custom fields for each analysis
+            Object.keys(customFieldsData).forEach(analysisName => {
+                const fields = customFieldsData[analysisName];
+
+                fields.forEach(field => {
+                    customFieldCounters[analysisName] = Math.max(
+                        customFieldCounters[analysisName] || 0,
+                        parseInt(field.num, 10)
+                    );
+
+                    const container = document.getElementById(`${analysisName}_custom_fields_container`);
+                    if (container) {
+                        const newRow = document.createElement('div');
+                        newRow.className = 'custom-field-row';
+                        newRow.setAttribute('data-analysis', analysisName);
+                        newRow.setAttribute('data-field-num', field.num);
+
+                        newRow.innerHTML = `
+                    <input type="text" 
+                           name="${escapeHtml(analysisName)}_custom_name_${field.num}" 
+                           placeholder="Field Name"
+                           class="custom-field-name"
+                           data-analysis="${escapeHtml(analysisName)}"
+                           value="${escapeHtml(field.name)}">
+                    <input type="text" 
+                           name="${escapeHtml(analysisName)}_custom_value_${field.num}" 
+                           placeholder="Value"
+                           class="custom-field-value"
+                           data-analysis="${escapeHtml(analysisName)}"
+                           value="${escapeHtml(field.value)}">
+                    <input type="text" 
+                           name="${escapeHtml(analysisName)}_custom_unit_${field.num}" 
+                           placeholder="Unit"
+                           class="custom-field-unit"
+                           data-analysis="${escapeHtml(analysisName)}"
+                           value="${escapeHtml(field.unit)}">
+                    <input type="text" 
+                           name="${escapeHtml(analysisName)}_custom_range_${field.num}" 
+                           placeholder="Normal Range"
+                           class="custom-field-range"
+                           data-analysis="${escapeHtml(analysisName)}"
+                           value="${escapeHtml(field.range)}">
+                    <button type="button" class="remove-custom-field-btn" onclick="removeCustomField('${escapeHtml(analysisName)}', ${field.num})">❌</button>
+                `;
+
+                        container.appendChild(newRow);
+                    }
+                });
+            });
+
+            // Activate the target tab once after rendering all elements
+            showTab(targetTab);
+        }
+
+        // =======================================
+        // Show the selected tab (without relying on event.target)
+        // =======================================
+        function showTab(analysisName) {
+            if (!analysisName) return;
+
+            // Hide all tab panes
+            document.querySelectorAll('.tab-pane').forEach(pane => {
+                pane.style.display = 'none';
+            });
+
+            // Update active state on tab buttons and containers
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.analysis === analysisName);
+            });
+            document.querySelectorAll('.tab-item').forEach(item => {
+                item.classList.toggle('active', item.dataset.analysis === analysisName);
+            });
+
+            // Show selected tab pane
+            const tabPane = document.getElementById(`tab-${analysisName}`);
+            if (tabPane) {
+                tabPane.style.display = 'block';
+            }
+
+            activeTab = analysisName;
+
+            // Update hidden input
+            document.getElementById('activeAnalysisInput').value = analysisName;
+
+            // Auto-fill ranges on tab switch (without overwriting manual selections)
+            autoFillRanges(false);
+        }
+
+        // Validate before form submit
+        document.getElementById('patientForm').addEventListener('submit', function (e) {
+            if (selectedAnalyses.size === 0) {
+                e.preventDefault();
+                alert('Please select at least one analysis type.');
+            }
+        });
+
+        // =======================================
+        // Dynamic GENERAL template helpers
+        // =======================================
+
+        let generalFieldCounter = 1;
+        // Counters for custom fields per analysis
+        const customFieldCounters = {};
+
+        function addGeneralField(explicitRowNum = null) {
+            const rowNum = explicitRowNum !== null ? explicitRowNum : ++generalFieldCounter;
+            if (rowNum > generalFieldCounter) {
+                generalFieldCounter = rowNum;
+            }
+
+            const container = document.getElementById('general-fields-container');
+            if (!container) return;
+
+            const newRow = document.createElement('div');
+            newRow.className = 'general-field-row';
+            newRow.setAttribute('data-row', rowNum);
+
+            newRow.innerHTML = `
+            <input type="text" 
+                name="GENERAL_field_name_${rowNum}" 
+                placeholder="Field Name"
+                class="general-field-name">
+            <input type="text" 
+                name="GENERAL_field_value_${rowNum}" 
+                placeholder="Value"
+                class="general-field-value">
+            <input type="text" 
+                name="GENERAL_field_unit_${rowNum}" 
+                placeholder="Unit"
+                class="general-field-unit">
+            <input type="text" 
+                name="GENERAL_field_range_${rowNum}" 
+                placeholder="Normal Range"
+                class="general-field-range">
+            <button type="button" class="remove-field-btn" onclick="removeGeneralField(${rowNum})">❌</button>
+            `;
+
+            container.appendChild(newRow);
+
+            // Show remove button on all rows
+            updateRemoveButtons();
+        }
+
+        function removeGeneralField(rowNumber) {
+            const row = document.querySelector(`.general-field-row[data-row="${rowNumber}"]`);
+            if (row) {
+                row.remove();
+            }
+            updateRemoveButtons();
+        }
+
+        function updateRemoveButtons() {
+            const rows = document.querySelectorAll('.general-field-row');
+            const removeButtons = document.querySelectorAll('.remove-field-btn');
+
+            // Hide remove button when only one row remains
+            if (rows.length === 1) {
+                removeButtons.forEach(btn => btn.style.display = 'none');
+            } else {
+                removeButtons.forEach(btn => btn.style.display = 'inline-block');
+            }
+        }
+
+        // =======================================
+        // Custom field helpers for all analyses
+        // =======================================
+
+        function addCustomField(analysisName) {
+            // Initialize counter if missing
+            if (!customFieldCounters[analysisName]) {
+                customFieldCounters[analysisName] = 0;
+            }
+
+            customFieldCounters[analysisName]++;
+            const fieldNum = customFieldCounters[analysisName];
+
+            const container = document.getElementById(`${analysisName}_custom_fields_container`);
+
+            const newRow = document.createElement('div');
+            newRow.className = 'custom-field-row';
+            newRow.setAttribute('data-analysis', analysisName);
+            newRow.setAttribute('data-field-num', fieldNum);
+
+            newRow.innerHTML = `
+                <input type="text" 
+                    name="${analysisName}_custom_name_${fieldNum}" 
+                    placeholder="Field Name"
+                    class="custom-field-name"
+                    data-analysis="${analysisName}">
+                <input type="text" 
+                    name="${analysisName}_custom_value_${fieldNum}" 
+                    placeholder="Value"
+                    class="custom-field-value"
+                    data-analysis="${analysisName}">
+                <input type="text" 
+                    name="${analysisName}_custom_unit_${fieldNum}" 
+                    placeholder="Unit"
+                    class="custom-field-unit"
+                    data-analysis="${analysisName}">
+                <input type="text" 
+                    name="${analysisName}_custom_range_${fieldNum}" 
+                    placeholder="Normal Range"
+                    class="custom-field-range"
+                    data-analysis="${analysisName}">
+                <button type="button" class="remove-custom-field-btn" onclick="removeCustomField('${analysisName}', ${fieldNum})">❌</button>
+            `;
+
+            container.appendChild(newRow);
+        }
+
+        function removeCustomField(analysisName, fieldNum) {
+            const row = document.querySelector(`.custom-field-row[data-analysis="${analysisName}"][data-field-num="${fieldNum}"]`);
+            if (row) {
+                row.remove();
+            }
+        }
+
+        // =======================================
+        // Auto-fill Normal Range based on age and gender
+        // =======================================
+        function autoFillRanges(force = true) {
+            const gender = document.querySelector('[name="gender"]')?.value?.toLowerCase() || '';
+            const age = parseInt(document.querySelector('[name="age"]')?.value) || null;
+
+            document.querySelectorAll('select.range-input').forEach(select => {
+                if (!select.options.length) return;
+                if (!force && select.value) return;
+
+                let bestOption = null;
+
+                // Prioritize age
+                if (age !== null) {
+                    if (age < 18) {
+                        bestOption = [...select.options].find(o => o.value.toLowerCase().includes('child'));
+                    } else {
+                        bestOption = [...select.options].find(o => o.value.toLowerCase().includes('adult'));
+                    }
+                }
+
+                // If no age match, try gender
+                if (!bestOption && gender) {
+                    if (gender === 'male') {
+                        bestOption = [...select.options].find(o => o.value.toLowerCase().includes('male') && !o.value.toLowerCase().includes('female'));
+                    } else if (gender === 'female') {
+                        bestOption = [...select.options].find(o => o.value.toLowerCase().includes('female'));
+                    }
+                }
+
+                if (bestOption) {
+                    select.value = bestOption.value;
+                }
+            });
+        }
+
+        // Watch gender and age changes
+        document.addEventListener('change', function (e) {
+            if (e.target.name === 'gender' || e.target.name === 'age') {
+                autoFillRanges(true);
+            }
+        });
+
+        document.addEventListener('input', function (e) {
+            if (e.target.name === 'age') {
+                autoFillRanges(true);
+            }
+        });
+
+    </script>
+    <!-- ======================================= -->
+    <!-- Screensaver overlay -->
+    <!-- ======================================= -->
+    <div id="screensaver" style="
+        display: none;
+        position: fixed;
+        top: 0; left: 0;
+        width: 100%; height: 100%;
+        background: #0d0d0d;
+        z-index: 99999;
+        justify-content: center;
+        align-items: center;
+        flex-direction: column;
+        cursor: pointer;
+        overflow: hidden;
+    " onclick="hideScreensaver()">
+
+        <!-- Decorative background scanlines -->
+        <div style="
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 4px;
+            background: linear-gradient(90deg, transparent, #1a2f6e, transparent);
+            animation: scanline 4s ease-in-out infinite;
+        "></div>
+        <div style="
+            position: absolute; bottom: 0; left: 0;
+            width: 100%; height: 4px;
+            background: linear-gradient(90deg, transparent, #1a2f6e, transparent);
+            animation: scanline 4s ease-in-out infinite reverse;
+        "></div>
+        <div style="
+            position: absolute; top: 0; left: 0;
+            width: 4px; height: 100%;
+            background: linear-gradient(180deg, transparent, #1a2f6e, transparent);
+            animation: scanlineV 4s ease-in-out infinite;
+        "></div>
+        <div style="
+            position: absolute; top: 0; right: 0;
+            width: 4px; height: 100%;
+            background: linear-gradient(180deg, transparent, #1a2f6e, transparent);
+            animation: scanlineV 4s ease-in-out infinite reverse;
+        "></div>
+
+        <!-- Main content -->
+        <div style="text-align: center; animation: pulse 4s ease-in-out infinite; z-index: 1;">
+
+            <!-- Logo -->
+            <div style="
+                width: 200px; height: 200px;
+                margin: 0 auto 30px auto;
+                border-radius: 50%;
+                background: white;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                box-shadow: 0 0 0 3px #1a2f6e, 0 0 40px rgba(192,57,43,0.4);
+                animation: glow 4s ease-in-out infinite;
+            ">
+                <img src="../static/img/WaterMark.png"
+                    style="width: 180px; height: 180px; object-fit: contain; border-radius: 50%;">
+            </div>
+
+            <!-- Divider line -->
+            <div style="
+                width: 300px; height: 2px;
+                background: linear-gradient(90deg, transparent, #1a2f6e, transparent);
+                margin: 0 auto 25px auto;
+            "></div>
+
+            <!-- English lab name -->
+            <div style="
+                color: #ffffff;
+                font-size: 32px;
+                font-weight: 700;
+                letter-spacing: 4px;
+                text-transform: uppercase;
+                font-family: 'Segoe UI', Arial, sans-serif;
+            ">{{ lab_name_en }}</div>
+
+            <!-- Secondary lab name -->
+            {% if lab_name_ar and lab_name_ar != lab_name_en %}
+            <div style="
+                color: #1a2f6e;
+                font-size: 22px;
+                font-weight: 600;
+                margin-top: 10px;
+                letter-spacing: 2px;
+                font-family: 'Segoe UI', Arial, sans-serif;
+            ">{{ lab_name_ar }}</div>
+            {% endif %}
+
+            <!-- Divider line -->
+            <div style="
+                width: 300px; height: 2px;
+                background: linear-gradient(90deg, transparent, #1a2f6e, transparent);
+                margin: 25px auto 20px auto;
+            "></div>
+
+            <!-- Continue prompt -->
+            <div style="
+                color: #666;
+                font-size: 13px;
+                letter-spacing: 3px;
+                text-transform: uppercase;
+                animation: blink 2s ease-in-out infinite;
+            ">Click anywhere to continue</div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes pulse {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.02);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+
+        @keyframes glow {
+            0% {
+                box-shadow: 0 0 0 3px #1a2f6e, 0 0 20px rgba(192, 57, 43, 0.3);
+            }
+
+            50% {
+                box-shadow: 0 0 0 3px #1a2f6e, 0 0 50px rgba(192, 57, 43, 0.6);
+            }
+
+            100% {
+                box-shadow: 0 0 0 3px #1a2f6e, 0 0 20px rgba(192, 57, 43, 0.3);
+            }
+        }
+
+        @keyframes scanline {
+            0% {
+                transform: translateX(-100%);
+            }
+
+            100% {
+                transform: translateX(100%);
+            }
+        }
+
+        @keyframes scanlineV {
+            0% {
+                transform: translateY(-100%);
+            }
+
+            100% {
+                transform: translateY(100%);
+            }
+        }
+
+        @keyframes blink {
+
+            0%,
+            100% {
+                opacity: 0.3;
+            }
+
+            50% {
+                opacity: 1;
+            }
+        }
+    </style>
+
+    <script>
+        // ======================================= 
+        // Screensaver logic
+        // =======================================
+        let screensaverTimer = null;
+        const IDLE_TIME = 15 * 1000; // 15 seconds
+
+        function showScreensaver() {
+            const ss = document.getElementById('screensaver');
+            ss.style.display = 'flex';
+        }
+
+        function hideScreensaver() {
+            const ss = document.getElementById('screensaver');
+            ss.style.display = 'none';
+            resetTimer();
+        }
+
+        function resetTimer() {
+            clearTimeout(screensaverTimer);
+            screensaverTimer = setTimeout(showScreensaver, IDLE_TIME);
+        }
+
+        // Reset timer on activity (without hiding active screensaver)
+        ['mousemove', 'keydown', 'scroll'].forEach(event => {
+            document.addEventListener(event, () => {
+                if (document.getElementById('screensaver').style.display !== 'flex') {
+                    resetTimer();
+                }
+            });
+        });
+
+        // Hide screensaver only on click or touch
+        ['mousedown', 'touchstart', 'click'].forEach(event => {
+            document.addEventListener(event, () => {
+                if (document.getElementById('screensaver').style.display === 'flex') {
+                    hideScreensaver();
+                } else {
+                    resetTimer();
+                }
+            });
+        });
+
+        // Start idle timer on page load
+        resetTimer();
+    </script>
+
+    <script src="{{ url_for('static', filename='js/navbar.js') }}"></script>
+</body>
+
+</html>
