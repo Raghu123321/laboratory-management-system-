@@ -376,21 +376,13 @@ def new_report():
         conn.close()
 
         # =======================================
-        # Step 5: Generate a PDF for each analysis
+        # Steps 5 & 6: Generate PDFs in background so Save responds immediately
+        # (serve_analysis_pdf / serve_comprehensive_pdf also generate on-demand if clicked early)
         # =======================================
-        print(f"\n📄 Generating PDFs...")
-        for analysis_id in analysis_ids:
-            pdf_path = generate_pdf(analysis_id)
-            if pdf_path:
-                print(f"   ✅ PDF created: {pdf_path}")
-                
-        # =======================================
-        # Step 6: Generate comprehensive PDF
-        # =======================================
+        import threading
         from services.pdf_service import generate_comprehensive_pdf
-        
-        # Check count of standard (non-standalone) analyses
-        STANDALONE_ANALYSES = ['URINE_ANALYSIS', 'SEMEN_ANALYSIS', 'STOOL_ANALYSIS', 'MICROBIOLOGY', 'LAP_REPORT']
+
+        STANDALONE_ANALYSES = ('URINE_ANALYSIS', 'SEMEN_ANALYSIS', 'STOOL_ANALYSIS', 'MICROBIOLOGY', 'LAP_REPORT')
 
         conn2 = getdb()
         cur2 = conn2.cursor()
@@ -402,10 +394,26 @@ def new_report():
         total_normal = cur2.fetchone()[0]
         conn2.close()
 
-        if total_normal >= 2:
-            comprehensive_pdf = generate_comprehensive_pdf(patient_id)
-            if comprehensive_pdf:
-                print(f"   ✅ Comprehensive PDF created: {comprehensive_pdf}")
+        ids_to_build = list(analysis_ids)
+        build_comp = total_normal >= 2
+
+        def _build_pdfs_bg(a_ids, p_id, include_comp):
+            for aid in a_ids:
+                try:
+                    generate_pdf(aid)
+                except Exception as exc:
+                    print(f"   ⚠️ PDF build failed for analysis {aid}: {exc}")
+            if include_comp:
+                try:
+                    generate_comprehensive_pdf(p_id)
+                except Exception as exc:
+                    print(f"   ⚠️ Comprehensive PDF build failed for patient {p_id}: {exc}")
+
+        threading.Thread(
+            target=_build_pdfs_bg,
+            args=(ids_to_build, patient_id, build_comp),
+            daemon=True,
+        ).start()
 
         # =======================================
         # Render success page
@@ -637,13 +645,17 @@ def serve_analysis_pdf(analysis_id):
     conn = getdb()
     cur = conn.cursor()
     
-    # Fetch PDF path
+    # Fetch PDF path (generate on-demand if background job hasn't finished yet)
     cur.execute("SELECT pdf_path FROM analysis_instances WHERE id = ?", (analysis_id,))
     result = cur.fetchone()
     conn.close()
-    
-    if result and result[0] and os.path.exists(result[0]):
-        pdf_path = os.path.abspath(result[0])
+
+    pdf_path = result[0] if result and result[0] else None
+    if not pdf_path or not os.path.exists(pdf_path):
+        pdf_path = generate_pdf(analysis_id)
+
+    if pdf_path and os.path.exists(pdf_path):
+        pdf_path = os.path.abspath(pdf_path)
         
         # Open PDF with the default viewer (e.g., Acrobat)
         try:
@@ -701,6 +713,11 @@ def serve_comprehensive_pdf(patient_id):
         matches = sorted(glob.glob(os.path.join(PDF_OUTPUT_DIR, '**', pdf_filename), recursive=True))
         if matches:
             pdf_path = matches[-1]
+    if not os.path.exists(pdf_path):
+        from services.pdf_service import generate_comprehensive_pdf
+        generated = generate_comprehensive_pdf(patient_id)
+        if generated:
+            pdf_path = generated
     pdf_path = os.path.abspath(pdf_path)
     
     if os.path.exists(pdf_path):

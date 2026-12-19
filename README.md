@@ -130,7 +130,7 @@ pip install -r requirements.txt
   ```
   Then visit `http://127.0.0.1:5000/new-report`.
 
-On first launch, `../LapData/` is created automatically beside the project folder to store `lap.db` and generated PDFs (`pdf_reports/YYYY/MM/`).
+On first launch, `LapData/` is created automatically inside the project folder to store `lap.db` and generated PDFs (`pdf_reports/YYYY/MM/`).
 
 ---
 

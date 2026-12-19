@@ -10,11 +10,11 @@ if getattr(sys, 'frozen', False):
     # Running inside a PyInstaller executable
     BASE_DIR = os.path.dirname(sys.executable)
 else:
-    # Running in a normal development environment
-    BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # Running in a normal development environment (project root folder)
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ============================================================
-# Data directory — beside the exe, separate from the application
+# Data directory — inside the project / application folder
 # ============================================================
 DATA_DIR = os.path.join(BASE_DIR, "LapData")
 

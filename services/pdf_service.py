@@ -17,12 +17,14 @@ Every report type shares the cohesive modern diagnostics design:
 import json
 import os
 import re
+import threading
 from datetime import datetime
 
 from arabic_reshaper import reshape
 from bidi.algorithm import get_display
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
@@ -397,48 +399,108 @@ _FONTS = {
 # Font, Asset & Text Helpers
 # =======================================
 
+_IMAGE_CACHE = {}
+_IMAGE_LOCK = threading.Lock()
+_FONT_LOCK = threading.Lock()
+_PDF_LOCKS = {}
+_PDF_LOCKS_GUARD = threading.Lock()
+
+
+def get_pdf_lock(key):
+    """Per-file lock so background generation and on-demand Print never collide."""
+    with _PDF_LOCKS_GUARD:
+        lock = _PDF_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _PDF_LOCKS[key] = lock
+        return lock
+
+
 def _asset(name):
+    """Resolve asset path, automatically preferring optimized .jpg when present."""
+    stem, ext = os.path.splitext(name)
+    if ext.lower() == ".png":
+        jpg_path = os.path.join(REPORT_ASSETS_DIR, f"{stem}.jpg")
+        if os.path.exists(jpg_path):
+            return jpg_path
     return os.path.join(REPORT_ASSETS_DIR, name)
 
 
-def setup_fonts():
-    """Register bundled Arial TTF family (supports Unicode symbols + Arabic/Urdu)."""
-    fonts_dir = os.path.join(STATIC_DIR, "fonts")
-    candidates = [
-        ("regular", "arial.ttf", "Arial.ttf"),
-        ("bold", "arialbd.ttf", "arialbd.ttf"),
-        ("italic", "ariali.ttf", "ariali.ttf"),
-        ("bold_italic", "arialbi.ttf", "arialbi.ttf"),
-    ]
-    registered = {}
-    for role, lower_fn, alt_fn in candidates:
-        path = os.path.join(fonts_dir, lower_fn)
-        if not os.path.exists(path):
-            path = os.path.join(fonts_dir, alt_fn)
-        if not os.path.exists(path) and role == "regular":
-            path = FONT_PATH
-        if os.path.exists(path):
-            font_name = f"Lab_{role}"
-            try:
-                if font_name not in pdfmetrics.getRegisteredFontNames():
-                    pdfmetrics.registerFont(TTFont(font_name, path))
-                registered[role] = font_name
-            except Exception:
-                pass
+def _get_image_reader(path):
+    """Return cached (ImageReader, is_opaque) so images are decoded at most once per process."""
+    if not path or not os.path.exists(path):
+        return None, True
+    with _IMAGE_LOCK:
+        cached = _IMAGE_CACHE.get(path)
+        if cached is not None:
+            return cached
+        is_opaque = path.lower().endswith((".jpg", ".jpeg"))
+        reader = ImageReader(path)
+        _IMAGE_CACHE[path] = (reader, is_opaque)
+        return reader, is_opaque
 
-    if "regular" in registered:
-        _FONTS["regular"] = registered["regular"]
-        _FONTS["bold"] = registered.get("bold", registered["regular"])
-        _FONTS["italic"] = registered.get("italic", registered["regular"])
-        _FONTS["bold_italic"] = registered.get("bold_italic", _FONTS["bold"])
-        _FONTS["arabic_ok"] = True
-        if "Arabic" not in pdfmetrics.getRegisteredFontNames():
-            try:
-                ttf = os.path.join(fonts_dir, "arial.ttf")
-                pdfmetrics.registerFont(TTFont("Arabic", ttf if os.path.exists(ttf) else FONT_PATH))
-            except Exception:
-                pass
-    return _FONTS["arabic_ok"]
+
+def _draw_rounded_image(c, name, x, y, w, h, radius=6.0):
+    """Draw a fast JPEG (or cached PNG) clipped cleanly to a rounded rectangle."""
+    reader, is_opaque = _get_image_reader(_asset(name))
+    if not reader:
+        return False
+    iw, ih = reader.getSize()
+    if iw <= 0 or ih <= 0:
+        return False
+    scale = min(w / float(iw), h / float(ih))
+    dw, dh = iw * scale, ih * scale
+    dx, dy = x + (w - dw) / 2.0, y + (h - dh) / 2.0
+    c.saveState()
+    clip = c.beginPath()
+    clip.roundRect(dx, dy, dw, dh, min(radius, dw * 0.16, dh * 0.16))
+    c.clipPath(clip, stroke=0, fill=0)
+    c.drawImage(reader, dx, dy, width=dw, height=dh, mask=None if is_opaque else "auto")
+    c.restoreState()
+    return True
+
+
+def setup_fonts():
+    """Register bundled Arial TTF family (thread-safe, once per process)."""
+    with _FONT_LOCK:
+        if _FONTS["arabic_ok"]:
+            return True
+        fonts_dir = os.path.join(STATIC_DIR, "fonts")
+        candidates = [
+            ("regular", "arial.ttf", "Arial.ttf"),
+            ("bold", "arialbd.ttf", "arialbd.ttf"),
+            ("italic", "ariali.ttf", "ariali.ttf"),
+            ("bold_italic", "arialbi.ttf", "arialbi.ttf"),
+        ]
+        registered = {}
+        for role, lower_fn, alt_fn in candidates:
+            path = os.path.join(fonts_dir, lower_fn)
+            if not os.path.exists(path):
+                path = os.path.join(fonts_dir, alt_fn)
+            if not os.path.exists(path) and role == "regular":
+                path = FONT_PATH
+            if os.path.exists(path):
+                font_name = f"Lab_{role}"
+                try:
+                    if font_name not in pdfmetrics.getRegisteredFontNames():
+                        pdfmetrics.registerFont(TTFont(font_name, path))
+                    registered[role] = font_name
+                except Exception:
+                    pass
+
+        if "regular" in registered:
+            _FONTS["regular"] = registered["regular"]
+            _FONTS["bold"] = registered.get("bold", registered["regular"])
+            _FONTS["italic"] = registered.get("italic", registered["regular"])
+            _FONTS["bold_italic"] = registered.get("bold_italic", _FONTS["bold"])
+            _FONTS["arabic_ok"] = True
+            if "Arabic" not in pdfmetrics.getRegisteredFontNames():
+                try:
+                    ttf = os.path.join(fonts_dir, "arial.ttf")
+                    pdfmetrics.registerFont(TTFont("Arabic", ttf if os.path.exists(ttf) else FONT_PATH))
+                except Exception:
+                    pass
+        return _FONTS["arabic_ok"]
 
 
 def _has_rtl(text):
@@ -711,11 +773,12 @@ def draw_header_footer(c, width, height, arabic_available=True):
     header_height = 118
     footer_height = 66
 
-    header_bg = _asset("header_bg.png")
-    if os.path.exists(header_bg):
-        c.drawImage(header_bg, 0, height - 134, width=width, height=134, preserveAspectRatio=False, mask="auto")
+    header_reader, header_opaque = _get_image_reader(_asset("header_bg.jpg"))
+    if header_reader:
+        c.drawImage(header_reader, 0, height - 134, width=width, height=134, preserveAspectRatio=False, mask=None if header_opaque else "auto")
     elif os.path.exists(HEADER_IMAGE_PATH):
-        c.drawImage(HEADER_IMAGE_PATH, 0, height - header_height, width=width, height=header_height, preserveAspectRatio=False)
+        legacy_reader, legacy_opaque = _get_image_reader(HEADER_IMAGE_PATH)
+        c.drawImage(legacy_reader, 0, height - header_height, width=width, height=header_height, preserveAspectRatio=False, mask=None if legacy_opaque else "auto")
     else:
         c.saveState()
         c.setFillColor(NAVY)
@@ -724,10 +787,10 @@ def draw_header_footer(c, width, height, arabic_available=True):
         c.rect(0, height - 13, width, 3, stroke=0, fill=1)
         c.restoreState()
 
-    logo_path = _asset("lab_logo.png")
+    logo_reader, logo_opaque = _get_image_reader(_asset("lab_logo.png"))
     text_x = 84
-    if os.path.exists(logo_path):
-        c.drawImage(logo_path, 20, height - 88, width=58, height=58, preserveAspectRatio=True, mask="auto")
+    if logo_reader:
+        c.drawImage(logo_reader, 20, height - 88, width=58, height=58, preserveAspectRatio=True, mask=None if logo_opaque else "auto")
     else:
         text_x = 24
 
@@ -996,10 +1059,8 @@ def _draw_sidebar_info_card(c, x, y_top, w, h, img_name, title, bullets, bg, bor
     c.roundRect(x, y_bot, w, h, 8, stroke=1, fill=1)
     c.restoreState()
 
-    img_path = _asset(img_name)
     text_x, text_w = x + 8, w - 14
-    if os.path.exists(img_path):
-        c.drawImage(img_path, x + 6, y_bot + 7, width=50, height=h - 14, preserveAspectRatio=True, anchor="c", mask="auto")
+    if _draw_rounded_image(c, img_name, x + 6, y_bot + 7, 50, h - 14, radius=5.5):
         text_x, text_w = x + 61, w - 67
 
     c.setFillColor(title_col)
@@ -1152,9 +1213,13 @@ def _draw_bottom_strip(c, x, strip_bot, strip_w, strip_top, profile):
             c.setLineWidth(0.7)
             c.line(x + idx * cell_w, strip_bot + 10, x + idx * cell_w, strip_top - 40)
             c.restoreState()
-        img_path = _asset(img_name)
-        if os.path.exists(img_path):
-            c.drawImage(img_path, cx - img_w / 2, img_y, width=img_w, height=img_h, preserveAspectRatio=True, anchor="c", mask="auto")
+        if n >= 5:
+            # TLC cells sit on pure white — draw JPEG directly (no clip/mask overhead)
+            cell_reader, cell_opaque = _get_image_reader(_asset(img_name))
+            if cell_reader:
+                c.drawImage(cell_reader, cx - img_w / 2, img_y, width=img_w, height=img_h, preserveAspectRatio=True, anchor="c", mask=None if cell_opaque else "auto")
+        else:
+            _draw_rounded_image(c, img_name, cx - img_w / 2, img_y, img_w, img_h, radius=6.5)
         _draw_fitted_string(c, title, cx, strip_bot + 17.5, cell_w - 8, _FONTS["bold"], 7.9, "center", NAVY)
         _draw_fitted_string(c, subtitle, cx, strip_bot + 7.5, cell_w - 8, _FONTS["regular"], 7.1, "center", TEXT_MID)
 
@@ -1998,7 +2063,12 @@ def draw_lap_report(c, results, y, width, height, footer_height, arabic_availabl
 # =======================================
 
 def generate_pdf(analysis_id):
-    """Generate PDF for a single analysis."""
+    """Generate PDF for a single analysis (thread-safe via per-analysis lock)."""
+    with get_pdf_lock(f"analysis:{analysis_id}"):
+        return _generate_pdf_impl(analysis_id)
+
+
+def _generate_pdf_impl(analysis_id):
     arabic_available = setup_fonts()
 
     conn = getdb()
@@ -2081,7 +2151,12 @@ def generate_pdf(analysis_id):
 
 
 def generate_comprehensive_pdf(patient_id):
-    """Generate comprehensive PDF combining all standard patient analyses."""
+    """Generate comprehensive PDF combining all standard patient analyses (thread-safe)."""
+    with get_pdf_lock(f"comp:{patient_id}"):
+        return _generate_comprehensive_pdf_impl(patient_id)
+
+
+def _generate_comprehensive_pdf_impl(patient_id):
     arabic_available = setup_fonts()
 
     conn = getdb()

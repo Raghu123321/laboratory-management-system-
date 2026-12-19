@@ -8,6 +8,7 @@ Contains:
 - Print page (print_report)
 """
 
+import os
 from flask import Blueprint, render_template, send_file
 from models.database import getdb
 from config import PDF_OUTPUT_DIR, DB_NAME
@@ -63,9 +64,13 @@ def open_pdf(report_id):
     # =======================================
     # Send PDF file
     # =======================================
-    if result and result[0]:
+    pdf_path = result[0] if result and result[0] else None
+    if not pdf_path or not os.path.exists(pdf_path):
+        from services.pdf_service import generate_pdf
+        pdf_path = generate_pdf(report_id)
+    if pdf_path and os.path.exists(pdf_path):
         return send_file(
-            result[0],
+            pdf_path,
             mimetype='application/pdf',
             as_attachment=False,  # Display inline in browser (not download)
             download_name=f'report_{report_id}.pdf'
