@@ -1745,72 +1745,187 @@ def draw_microbiology(c, results, template_fields, lab_comment, y, width, height
     top_y = y - 2
 
     fixed_keys = ["specimen", "count", "gram_stain", "organism"]
+    fixed_labels = {
+        "specimen": "Specimen",
+        "count": "Colony Count",
+        "gram_stain": "Gram Stain",
+        "organism": "Organism",
+    }
     fixed_map, ab_fields = {}, []
     for r in results:
         kn = re.sub(r"[\s/()-]+", "_", str(r[0] or "").lower()).strip("_")
         if kn in fixed_keys:
-            fixed_map[kn] = r[1]
+            fixed_map[kn] = str(r[1] or "").strip()
         elif r[1]:
-            ab_fields.append((r[0], r[1]))
-    fixed_list = [(k, fixed_map.get(k, "")) for k in fixed_keys]
+            ab_fields.append((r[0], str(r[1]).strip()))
 
-    tx, lw, vw, gap = 20, 86, 109, 10
-    table_w = lw + vw + gap + lw + vw  # 400pt
-    lx, rx = tx, tx + lw + vw + gap
+    tx = 20
+    table_w = 400
+    gap = 10
+    card_w = (table_w - gap) / 2.0  # 195pt each
+    lx, rx = tx, tx + card_w + gap
     side_x = tx + table_w + 9
     side_w = (width - 20) - side_x
 
-    cur_y = top_y
-    for row_idx in range(2):
-        rb = cur_y - 21
-        for col_idx, cx in enumerate([lx, rx]):
-            lbl, val = fixed_list[row_idx * 2 + col_idx]
-            c.setFillColor(ICE)
-            c.setStrokeColor(BORDER)
-            c.rect(cx, rb, lw, 21, stroke=1, fill=1)
-            c.setFillColor(WHITE)
-            c.rect(cx + lw, rb, vw, 21, stroke=1, fill=1)
-            _draw_fitted_string(c, _normalize_display_label(lbl), cx + 6, rb + 6.5, lw - 10, _FONTS["bold"], 8.4, color=NAVY)
-            _draw_fitted_string(c, val, cx + lw + vw / 2, rb + 6.5, vw - 8, _FONTS["bold"], 8.4, "center")
-        cur_y = rb - 4
-    cur_y -= 8
+    org = fixed_map.get("organism", "")
+    neg_culture = "negative" in org.lower()
 
-    n_sens = sum(1 for _, v in ab_fields if "sens" in str(v).lower())
-    n_res = sum(1 for _, v in ab_fields if "res" in str(v).lower())
-    n_int = sum(1 for _, v in ab_fields if "int" in str(v).lower())
+    # --- 1. Modern rounded 2x2 Specimen Summary Cards ---
+    cur_y = top_y
+    card_h = 24
+    for row_idx in range(2):
+        rb = cur_y - card_h
+        for col_idx, cx in enumerate([lx, rx]):
+            k = fixed_keys[row_idx * 2 + col_idx]
+            val = fixed_map.get(k, "") or "—"
+            lbl = fixed_labels[k]
+            lw_c = 68
+            c.saveState()
+            c.setFillColor(WHITE)
+            c.setStrokeColor(BORDER)
+            c.setLineWidth(0.85)
+            c.roundRect(cx, rb, card_w, card_h, 5, stroke=1, fill=1)
+            c.setFillColor(ICE)
+            c.roundRect(cx, rb, lw_c, card_h, 5, stroke=0, fill=1)
+            c.rect(cx + lw_c - 6, rb, 6, card_h, stroke=0, fill=1)
+            c.setStrokeColor(GRID)
+            c.line(cx + lw_c, rb, cx + lw_c, cur_y)
+            c.restoreState()
+
+            _draw_fitted_string(c, lbl, cx + 6, rb + 8.5, lw_c - 10, _FONTS["bold"], 7.9, color=NAVY)
+            val_col = TEXT_DARK
+            if k == "organism" and val != "—":
+                val_col = GREEN if neg_culture else RED
+            elif k == "gram_stain" and val != "—":
+                val_col = BLUE if "pos" in val.lower() else TEXT_MID
+            _draw_fitted_string(
+                c, val, cx + lw_c + (card_w - lw_c) / 2, rb + 8.5, card_w - lw_c - 8,
+                _FONTS["bold"], 8.1, "center", val_col
+            )
+        cur_y = rb - 5
+    cur_y -= 2
+
+    n_sens = sum(1 for _, v in ab_fields if "sens" in v.lower())
+    n_int = sum(1 for _, v in ab_fields if "int" in v.lower())
+    n_res = sum(1 for _, v in ab_fields if "res" in v.lower())
+
+    # --- 2. Sensitivity Count Summary Pill Strip ---
+    pill_h = 19
+    pill_y = cur_y - pill_h
+    pills = [
+        (f"Sensitive: {n_sens}", GREEN_BG, GREEN, GREEN),
+        (f"Intermediate: {n_int}", colors.HexColor("#FFFBEB"), AMBER, colors.HexColor("#B45309")),
+        (f"Resistant: {n_res}", RED_BG, RED, RED),
+        (f"Tested: {len(ab_fields)}", ICE, BORDER, NAVY),
+    ]
+    pw = (table_w - 15) / 4.0
+    for idx, (ptxt, pbg, pbd, pcol) in enumerate(pills):
+        px = tx + idx * (pw + 5)
+        c.saveState()
+        c.setFillColor(pbg)
+        c.setStrokeColor(pbd)
+        c.setLineWidth(0.8)
+        c.roundRect(px, pill_y, pw, pill_h, 9.5, stroke=1, fill=1)
+        c.restoreState()
+        _draw_fitted_string(c, ptxt, px + pw / 2, pill_y + 6.2, pw - 8, _FONTS["bold"], 7.7, "center", pcol)
+    cur_y = pill_y - 7
+
+    # --- 3. Antibiotic Sensitivity Table (with rounded color badges!) or Negative Culture Card ---
+    lw, vw = 109, 86  # 195pt per half-table
+    strip_bot = 104 if lab_comment else 84
+    strip_top_max = 222 if len(ab_fields) > 22 else 238
 
     if ab_fields:
         cur_y = min(
-            _draw_table_header(c, lx, cur_y, [("Antibiotic", lw, "left"), ("Result", vw, "center")], height=21),
-            _draw_table_header(c, rx, cur_y, [("Antibiotic", lw, "left"), ("Result", vw, "center")], height=21),
+            _draw_table_header(c, lx, cur_y, [("Antibiotic", lw, "left"), ("Sensitivity", vw, "center")], height=19),
+            _draw_table_header(c, rx, cur_y, [("Antibiotic", lw, "left"), ("Sensitivity", vw, "center")], height=19),
         )
         half = (len(ab_fields) + 1) // 2
-        row_h = min(18.5, max(12.5, (cur_y - 246) / max(1, half)))
+        avail_h = cur_y - (strip_top_max + 8)
+        row_h = min(19.0, max(13.2, avail_h / max(1, half)))
         start_y = cur_y
+        badge_h = max(9.8, row_h - 3.6)
+        badge_w = vw - 14
+
         for i in range(half):
             rb = cur_y - row_h
-            if rb < 240:
-                break
             bg = ZEBRA if i % 2 == 1 else WHITE
             for cx, item_idx in [(lx, i), (rx, i + half)]:
+                c.saveState()
                 c.setFillColor(bg)
-                c.rect(cx, rb, lw + vw, row_h, stroke=0, fill=1)
+                c.rect(cx, rb, card_w, row_h, stroke=0, fill=1)
                 c.setStrokeColor(GRID)
-                c.line(cx, rb, cx + lw + vw, rb)
+                c.setLineWidth(0.45)
+                c.line(cx, rb, cx + card_w, rb)
                 c.line(cx + lw, rb, cx + lw, cur_y)
+                c.restoreState()
+
                 if item_idx < len(ab_fields):
                     aname, aval = ab_fields[item_idx]
-                    al = str(aval).lower()
-                    col = GREEN if "sens" in al else (RED if "res" in al else AMBER)
-                    _draw_fitted_string(c, _normalize_display_label(aname), cx + 6, rb + (row_h - 6.5) / 2, lw - 10, _FONTS["bold"], 7.9)
-                    _draw_fitted_string(c, aval, cx + lw + vw / 2, rb + (row_h - 6.5) / 2, vw - 8, _FONTS["bold"], 8.0, "center", col)
-            cur_y = rb
-        c.setStrokeColor(BORDER)
-        c.rect(lx, cur_y, lw + vw, start_y - cur_y, stroke=1, fill=0)
-        c.rect(rx, cur_y, lw + vw, start_y - cur_y, stroke=1, fill=0)
+                    al = aval.lower()
+                    if "sens" in al:
+                        b_bg, b_bd, b_txt = GREEN_BG, GREEN, GREEN
+                    elif "res" in al:
+                        b_bg, b_bd, b_txt = RED_BG, RED, RED
+                    else:
+                        b_bg, b_bd, b_txt = colors.HexColor("#FFFBEB"), AMBER, colors.HexColor("#B45309")
 
-    org = fixed_map.get("organism", "")
-    neg_culture = "negative" in org.lower()
+                    ty = rb + (row_h - 6.0) / 2 + 0.5
+                    _draw_fitted_string(
+                        c, _normalize_display_label(aname), cx + 6, ty, lw - 10,
+                        _FONTS["bold"], 7.3 if row_h < 15.5 else 7.9, color=TEXT_DARK
+                    )
+                    # Rounded color-coded sensitivity badge
+                    bx = cx + lw + (vw - badge_w) / 2
+                    by = rb + (row_h - badge_h) / 2
+                    c.saveState()
+                    c.setFillColor(b_bg)
+                    c.setStrokeColor(b_bd)
+                    c.setLineWidth(0.55)
+                    c.roundRect(bx, by, badge_w, badge_h, badge_h / 2, stroke=1, fill=1)
+                    c.restoreState()
+                    _draw_fitted_string(
+                        c, aval, cx + lw + vw / 2, by + (badge_h - 5.8) / 2 + 0.5, badge_w - 6,
+                        _FONTS["bold"], 6.8 if row_h < 15.5 else 7.4, "center", b_txt
+                    )
+            cur_y = rb
+
+        c.saveState()
+        c.setStrokeColor(BORDER)
+        c.setLineWidth(0.9)
+        c.rect(lx, cur_y, card_w, start_y - cur_y, stroke=1, fill=0)
+        c.rect(rx, cur_y, card_w, start_y - cur_y, stroke=1, fill=0)
+        c.restoreState()
+    elif neg_culture:
+        box_h = 110
+        by = cur_y - box_h - 8
+        c.saveState()
+        c.setFillColor(GREEN_BG)
+        c.setStrokeColor(GREEN)
+        c.setLineWidth(1.1)
+        c.roundRect(tx, by, table_w, box_h, 8, stroke=1, fill=1)
+        c.restoreState()
+        _draw_status_circle(c, tx + table_w / 2, by + box_h - 28, radius=13, status="normal")
+        _draw_fitted_string(c, "No Bacterial Growth Detected", tx + table_w / 2, by + 50, table_w - 30, _FONTS["bold"], 12.0, "center", GREEN)
+        _draw_fitted_string(
+            c, "Incubated for 48 hours — no pathogenic bacteria isolated. Antibiotic susceptibility panel not required.",
+            tx + table_w / 2, by + 30, table_w - 28, _FONTS["regular"], 8.0, "center", TEXT_MID
+        )
+        cur_y = by - 6
+    else:
+        box_h = 68
+        by = cur_y - box_h - 6
+        c.saveState()
+        c.setFillColor(ICE)
+        c.setStrokeColor(BORDER)
+        c.roundRect(tx, by, table_w, box_h, 8, stroke=1, fill=1)
+        c.restoreState()
+        _draw_fitted_string(
+            c, "No antibiotic sensitivity results recorded.",
+            tx + table_w / 2, by + box_h / 2 - 3, table_w - 24, _FONTS["italic"], 8.8, "center", TEXT_MID
+        )
+        cur_y = by - 6
+
     summary_items = [
         ("Organism", "normal" if neg_culture else ("high" if org else None), "No Growth" if neg_culture else ("Detected" if org else "Pending")),
         ("Sensitive Drugs", "normal" if n_sens else None, f"{n_sens} tested" if n_sens else "None"),
@@ -1818,13 +1933,14 @@ def draw_microbiology(c, results, template_fields, lab_comment, y, width, height
         ("Resistant Drugs", "high" if n_res else None, f"{n_res} tested" if n_res else "None"),
     ]
     ov_st = "normal" if neg_culture else ("alert" if (org or n_res) else None)
-    ov_txt = ("Overall: No bacterial growth detected." if neg_culture
-              else ("Overall: Share antibiotic panel with your doctor." if (org or ab_fields)
-                    else "Overall: Enter culture results to evaluate."))
+    ov_txt = (
+        "Overall: No bacterial growth detected." if neg_culture
+        else ("Overall: Share antibiotic panel with your doctor." if (org or ab_fields)
+              else "Overall: Enter culture results to evaluate.")
+    )
 
-    strip_bot = 104 if lab_comment else 84
     _draw_report_sidebar(c, side_x, top_y, side_w, strip_bot, profile, summary_items, ov_st, ov_txt)
-    _draw_bottom_strip(c, tx, strip_bot, table_w, min(cur_y - 12, 240), profile)
+    _draw_bottom_strip(c, tx, strip_bot, table_w, min(cur_y - 8, strip_top_max), profile)
     if lab_comment:
         _draw_compact_note(c, lab_comment, tx, 82, width - 40)
 

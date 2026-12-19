@@ -75,7 +75,10 @@
             </div>
 
             <div class="patient-card">
-                <h3 class="card-title">Patient Information</h3>
+                <div class="card-title-row">
+                    <h3 class="card-title">Patient Information</h3>
+                    <button type="button" id="autoFillPatientBtn" class="auto-fill-patient-btn" onclick="autoFillPatientDetails()">👤 Auto Fill Patient</button>
+                </div>
                 <div class="patient-grid">
                     <div class="form-field">
                         <label>Name:</label>
@@ -485,7 +488,14 @@
                 // Load fields from template
                 const fields = templates[analysisName] || [];
 
-                // Build HTML for fields
+                // Build HTML for fields (with dedicated per-test Auto Fill button inside every tab)
+                const tabTitle = ANALYSIS_DISPLAY_NAMES[analysisName] || analysisName;
+                const tabToolbar = `
+                    <div class="tab-toolbar">
+                        <span class="tab-toolbar-title">${escapeHtml(tabTitle)}</span>
+                        <button type="button" class="btn-tab-autofill" onclick="autoFillSingleTest('${escapeHtml(analysisName)}')">🧪 Auto Fill This Test</button>
+                    </div>
+                `;
                 let fieldsHTML = '';
 
                 // =======================================
@@ -708,7 +718,7 @@
             `;
                 }
 
-                tabPane.innerHTML = fieldsHTML;
+                tabPane.innerHTML = tabToolbar + fieldsHTML;
                 tabsContent.appendChild(tabPane);
             });
 
@@ -1223,6 +1233,7 @@
         resetTimer();
     </script>
 
+    <script src="{{ url_for('static', filename='js/auto_fill.js') }}"></script>
     <script src="{{ url_for('static', filename='js/navbar.js') }}"></script>
 </body>
 

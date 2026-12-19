@@ -572,3 +572,82 @@ input[type="number"]::-webkit-outer-spin-button {
         grid-template-columns: 1fr;
     }
 }
+
+/* ======================================= */
+/* Separate Patient & Per-Test Auto Fill Buttons */
+/* ======================================= */
+.card-title-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.card-title-row .card-title {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.auto-fill-patient-btn,
+.btn-tab-autofill {
+    background-color: var(--lab-primary-dim);
+    color: #38bcd1;
+    border: 1px solid var(--lab-primary);
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.auto-fill-patient-btn:hover,
+.btn-tab-autofill:hover {
+    background-color: var(--lab-primary);
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(21, 145, 166, 0.35);
+}
+
+.tab-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-light);
+}
+
+.tab-toolbar-title {
+    color: var(--text-primary);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.auto-fill-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background-color: var(--bg-surface);
+    color: #38bcd1;
+    border: 1px solid var(--lab-primary);
+    border-radius: 8px;
+    padding: 12px 18px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: var(--shadow-md);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: all 0.25s ease;
+    z-index: 2000;
+}
+
+.auto-fill-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+}

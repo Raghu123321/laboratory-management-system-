@@ -57,6 +57,30 @@ def search_patients():
     return jsonify(results)
 
 
+@patients_bp.route("/next-test-number")
+def next_test_number():
+    """Return next sequential number for auto-filled 'test N' patient names."""
+    import re
+    from flask import jsonify
+
+    conn = getdb()
+    cur = conn.cursor()
+    cur.execute("SELECT patient_name FROM patients WHERE LOWER(patient_name) LIKE 'test%'")
+    rows = cur.fetchall()
+    conn.close()
+
+    max_num = 0
+    for (name,) in rows:
+        if not name:
+            continue
+        m = re.match(r'^\s*test\s*(\d+)\s*$', str(name), re.I)
+        if m:
+            num = int(m.group(1))
+            if num > max_num:
+                max_num = num
+    return jsonify({"next_number": max_num + 1})
+
+
 @patients_bp.route("/patient/<int:patient_id>")
 def patient_history(patient_id):
     """Patient history page"""
