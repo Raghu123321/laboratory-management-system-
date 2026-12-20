@@ -1,0 +1,90 @@
+# Render Blueprint for Laboratory Management System
+# Docs: https://render.com/docs/blueprint-spec
+#
+# How to deploy:
+#   1. Push this repo to GitHub (never commit `.env` or `backend/client_config.py`).
+#   2. In Render Dashboard: New -> Blueprint -> select this repository.
+#   3. Fill in the prompted `sync: false` secrets (Supabase / R2 keys, lab info).
+#   4. Click "Apply".
+
+services:
+  - type: web
+    name: lab-management-system
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements-render.txt
+    startCommand: gunicorn --chdir backend app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /health
+    autoDeploy: true
+
+    # To keep SQLite database & generated PDFs across redeploys, upgrade to a
+    # paid plan (e.g. starter), uncomment the disk block below, and set DATA_DIR
+    # to /var/data/LapData.
+    # disk:
+    #   name: lapdata
+    #   mountPath: /var/data
+    #   sizeGB: 1
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATA_DIR
+        value: /tmp/LapData
+
+      # --- Lab Branding ---
+      - key: LAB_NAME_EN
+        value: Laboratory System
+      - key: LAB_NAME_AR
+        value: ""
+      - key: LAB_SUBTITLE
+        value: Diagnostics & Labs
+      - key: LAB_TAGLINE
+        value: Your Health, Our Priority
+      - key: LAB_FOOTER_TAGLINE
+        value: Stay Healthy... Stay Happy...
+      - key: LAB_PHONE
+        sync: false
+      - key: LAB_EMAIL
+        sync: false
+      - key: LAB_ADDRESS
+        sync: false
+      - key: LAB_LICENSE
+        sync: false
+      - key: LAB_LICENSE_EN
+        sync: false
+      - key: PRIMARY_COLOR
+        value: "#1591a6"
+      - key: APP_NAME
+        value: Laboratory System
+
+      # --- QR Code & Digital Signature ---
+      - key: QR_ENABLED
+        value: "true"
+      - key: SHOW_SIGNATURE
+        value: "true"
+      - key: SIGNATORY_NAME
+        sync: false
+      - key: SIGNATORY_TITLE
+        sync: false
+
+      # --- Cloud Storage for PDF QR Links ("none", "supabase", or "r2") ---
+      - key: CLOUD_PROVIDER
+        value: none
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: lab-reports
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
