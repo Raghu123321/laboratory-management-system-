@@ -13,7 +13,7 @@ import os
 from config import PDF_OUTPUT_DIR, DB_NAME
 import glob
 from flask import Blueprint, render_template, request, redirect, send_file
-from models.database import getdb
+from models.database import getdb, insert_returning_id
 from services.pdf_service import generate_pdf
 
 # =======================================
@@ -36,7 +36,7 @@ def search_patients():
     cur.execute("""
         SELECT DISTINCT p.id, p.patient_name, p.patient_id_number, p.age, p.gender, p.phone, p.doctor_name
         FROM patients p
-        WHERE p.patient_name LIKE ? OR p.patient_id_number LIKE ?
+        WHERE LOWER(p.patient_name) LIKE LOWER(?) OR LOWER(p.patient_id_number) LIKE LOWER(?)
         ORDER BY p.id DESC
         LIMIT 10
     """, (f"%{query}%", f"%{query}%"))
@@ -174,7 +174,7 @@ def new_report():
             ))
         else:
             # New patient
-            cur.execute("""
+            patient_id = insert_returning_id(cur, """
                 INSERT INTO patients
                 (patient_name, patient_id_number, phone, gender, age, doctor_name, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -184,7 +184,6 @@ def new_report():
                 patient_data["age"], patient_data["doctor_name"],
                 created_at
             ))
-            patient_id = cur.lastrowid
         
         print(f"✅ Patient created with ID: {patient_id}")
         print(f"📋 Selected analyses: {selected_analyses}")
@@ -301,19 +300,18 @@ def new_report():
             # --------------------------------------
             # Include custom_name for GENERAL template
             if analysis_type.upper() == 'GENERAL':
-                cur.execute("""
+                analysis_id = insert_returning_id(cur, """
                     INSERT INTO analysis_instances
                     (patient_id, analysis_type, custom_name, created_at, sample_date)
                     VALUES (?, ?, ?, ?, ?)
                 """, (patient_id, analysis_type, custom_name, created_at, sample_date))
             else:
-                cur.execute("""
+                analysis_id = insert_returning_id(cur, """
                     INSERT INTO analysis_instances
                     (patient_id, analysis_type, created_at, sample_date)
                     VALUES (?, ?, ?, ?)
                 """, (patient_id, analysis_type, created_at, sample_date))
 
-            analysis_id = cur.lastrowid
             analysis_ids.append(analysis_id)
             analysis_entries.append((analysis_type, analysis_id))
             print(f"   ✅ Analysis created with ID: {analysis_id}")
@@ -640,7 +638,7 @@ def serve_analysis_pdf(analysis_id):
     import os
     import subprocess
     import platform
-    from models.database import getdb
+    from models.database import getdb, insert_returning_id
     
     conn = getdb()
     cur = conn.cursor()
@@ -674,7 +672,7 @@ def serve_comprehensive_pdf(patient_id):
     import os
     import subprocess
     import platform
-    from models.database import getdb
+    from models.database import getdb, insert_returning_id
     from datetime import datetime
     
     conn = getdb()

@@ -51,12 +51,12 @@ def add_doctor():
     
     try:
         cur.execute("""
-            INSERT INTO doctors (doctor_name, is_active)
+            INSERT OR IGNORE INTO doctors (doctor_name, is_active)
             VALUES (?, 1)
         """, (doctor_name,))
         
         conn.commit()
-    except:
+    except Exception:
         pass  # Ignore duplicate doctor name
     
     conn.close()

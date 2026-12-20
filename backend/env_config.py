@@ -106,3 +106,10 @@ R2_PUBLIC_BASE_URL = _get_str("R2_PUBLIC_BASE_URL", "")
 
 # Optional runtime overrides
 SECRET_KEY = _get_str("SECRET_KEY", "")
+
+# Optional PostgreSQL connection string (e.g. Supabase Session Pooler URI)
+# When set, all patients, reports, doctors, results, and templates are stored
+# in PostgreSQL so local and Render share the exact same live database.
+DATABASE_URL = _get_str("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]

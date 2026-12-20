@@ -25,6 +25,7 @@ DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "LapData")
 
 # Database settings
 DB_NAME = os.path.join(DATA_DIR, "lap.db")
+DATABASE_URL = env_config.DATABASE_URL
 
 # ============================================================
 # Frontend file paths (templates & static assets)
