@@ -112,11 +112,11 @@
         //          fetch('/pdf/analysis/' + id);
         //        }
         function printAnalysis(id) {
-            fetch('/pdf/analysis/' + id);
+            window.open('/pdf/analysis/' + id, '_blank', 'noopener');
         }
 
         function printAllAnalyses(patientId) {
-            fetch('/pdf/comprehensive/' + patientId);
+            window.open('/pdf/comprehensive/' + patientId, '_blank', 'noopener');
         }
         document.querySelector('.settings-btn')?.addEventListener('click', function (e) {
             e.stopPropagation();

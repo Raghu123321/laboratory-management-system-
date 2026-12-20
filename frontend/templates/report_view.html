@@ -146,11 +146,11 @@
         }
 
         function printAll(patientId) {
-            fetch('/pdf/comprehensive/' + patientId);
+            window.open('/pdf/comprehensive/' + patientId, '_blank', 'noopener');
         }
 
         function printAnalysis(analysisId) {
-            fetch('/pdf/analysis/' + analysisId);
+            window.open('/pdf/analysis/' + analysisId, '_blank', 'noopener');
         }
     </script>
 

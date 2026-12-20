@@ -85,11 +85,11 @@
 
     <script>
         function printAll() {
-            fetch('/pdf/comprehensive/{{ patient_id }}');
+            window.open('/pdf/comprehensive/{{ patient_id }}', '_blank', 'noopener');
         }
 
         function printAnalysis(analysisId) {
-            fetch('/pdf/analysis/' + analysisId);
+            window.open('/pdf/analysis/' + analysisId, '_blank', 'noopener');
         }
 
         function skipToDashboard() {
